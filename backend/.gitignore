@@ -1,0 +1,30 @@
+# Ignore local secrets, venvs, uploaded files, and dev SQLite DB
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+storage/
+*.db
+*.sqlite3
+
+# Environment variables
+.env
+.env.*
+!.env.example
+frontend/.env
+backend/.env
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# IDE
+.vscode/
