@@ -144,7 +144,7 @@ export function QuizRunnerPage() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="warning" size="xs">
-                  Unofficial practice
+                  Quiz Practice
                 </Badge>
                 {result.autoSubmitted && (
                   <Badge variant="danger" size="xs">
@@ -292,7 +292,7 @@ export function QuizRunnerPage() {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-lg font-bold text-text">{company.fullName}</h1>
             <Badge variant="warning" size="xs">
-              Unofficial practice
+              Quiz Practice
             </Badge>
           </div>
           <p className="text-xs text-text-muted">

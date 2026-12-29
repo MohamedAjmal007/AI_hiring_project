@@ -27,6 +27,16 @@ class RegisterRequest(BaseModel):
     title: Optional[str] = Field(default="", max_length=160)
     company: Optional[str] = Field(default=None, max_length=160)
 
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return str(value).strip().lower()
+
+    @field_validator("name", "title", "company")
+    @classmethod
+    def trim_optional_strings(cls, value: Optional[str]) -> Optional[str]:
+        return value.strip() if value is not None else None
+
 
 class JobCreateRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")

@@ -2,13 +2,13 @@ import time
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
-from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
 from app.core.security import create_access_token, get_initials, hash_password, verify_password
 from app.database import get_db
-from app.models import CandidateProfile, User
+from app.models import CandidateProfile, RecruiterProfile, User
 from app.schemas import LoginRequest, RegisterRequest
 from app.serializers import serialize_user
 
@@ -135,9 +135,32 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
                 education=[],
             )
         )
+    elif user.role == "recruiter":
+        db.add(
+            RecruiterProfile(
+                user_id=user.id,
+                company_name=user.company or "",
+                title=user.title,
+                phone="",
+            )
+        )
 
-    db.commit()
-    db.refresh(user)
+    try:
+        db.commit()
+        db.refresh(user)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "EMAIL_EXISTS",
+                "message": "An account with this email already exists. Please sign in instead.",
+                "status": 409,
+            },
+        ) from exc
+    except Exception:
+        db.rollback()
+        raise
     return _build_session(user)
 
 

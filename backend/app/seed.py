@@ -12,13 +12,84 @@ from app.models import (
     CandidateProfile,
     Interview,
     Job,
+    JobSkill,
     MockInterviewQuestion,
+    Quiz,
     QuizQuestion,
     RecruiterNote,
+    RecruiterProfile,
     Resume,
     User,
 )
 from app.services.ai_service import compute_job_match
+from sqlalchemy import select
+
+QUIZ_COMPANIES_SEED = [
+    (
+        "tcs",
+        "TCS",
+        "TCS-Style Practice Set",
+        "Timed numerical, logical, verbal, and programming fundamentals modeled on typical IT campus assessments.",
+        15,
+        10,
+        ["Aptitude", "Reasoning", "Verbal", "Technical"],
+    ),
+    (
+        "infosys",
+        "Infosys",
+        "Infosys-Style Practice Set",
+        "Analytical reasoning, quantitative word problems, reading precision, and SQL/OOP fundamentals.",
+        15,
+        10,
+        ["Aptitude", "Reasoning", "Verbal", "Technical"],
+    ),
+    (
+        "wipro",
+        "Wipro",
+        "Wipro-Style Practice Set",
+        "Balanced speed drills covering ratios, seating/series logic, grammar usage, and core CS concepts.",
+        15,
+        10,
+        ["Aptitude", "Reasoning", "Verbal", "Technical"],
+    ),
+    (
+        "zoho",
+        "Zoho",
+        "Zoho-Style Practice Set",
+        "Problem-solving oriented aptitude, tricky code output reasoning, clear writing, and data structure basics.",
+        18,
+        10,
+        ["Aptitude", "Reasoning", "Verbal", "Technical"],
+    ),
+]
+
+
+def _sync_job_skills(db: Session, job: Job) -> None:
+    existing = {
+        s.skill_name.lower()
+        for s in db.scalars(select(JobSkill).where(JobSkill.job_id == job.id)).all()
+    }
+    for skill in job.skills or []:
+        cleaned = str(skill).strip()
+        if cleaned and cleaned.lower() not in existing:
+            db.add(JobSkill(job_id=job.id, skill_name=cleaned[:120]))
+            existing.add(cleaned.lower())
+
+
+def _ensure_recruiter_profiles(db: Session) -> None:
+    existing_users = {
+        rp.user_id for rp in db.scalars(select(RecruiterProfile)).all()
+    }
+    for user in db.scalars(select(User).where(User.role == "recruiter")).all():
+        if user.id not in existing_users:
+            db.add(
+                RecruiterProfile(
+                    user_id=user.id,
+                    company_name=user.company or "",
+                    title=user.title or "",
+                    phone="",
+                )
+            )
 
 
 def _dt(iso: str) -> datetime:
@@ -26,6 +97,21 @@ def _dt(iso: str) -> datetime:
 
 
 def seed_quiz_and_mock_banks(db: Session) -> None:
+    for qid, name, full_name, desc, dur, qcount, sections in QUIZ_COMPANIES_SEED:
+        if not db.get(Quiz, qid):
+            db.add(
+                Quiz(
+                    id=qid,
+                    name=name,
+                    full_name=full_name,
+                    description=desc,
+                    duration_minutes=dur,
+                    question_count=qcount,
+                    sections=sections,
+                )
+            )
+    db.flush()
+
     if not db.get(QuizQuestion, "tcs-1"):
         quiz_rows = [
             # TCS (10 original)
@@ -103,6 +189,9 @@ def seed_database(db: Session) -> None:
     seed_quiz_and_mock_banks(db)
 
     if db.get(User, "user-cand-1"):
+        _ensure_recruiter_profiles(db)
+        for job in db.scalars(select(Job)).all():
+            _sync_job_skills(db, job)
         db.commit()
         return
 
@@ -284,6 +373,10 @@ def seed_database(db: Session) -> None:
         ),
     ]
     db.add_all(jobs)
+    db.flush()
+    for job in jobs:
+        _sync_job_skills(db, job)
+    _ensure_recruiter_profiles(db)
     db.flush()
     job_by_id = {j.id: j for j in jobs}
 

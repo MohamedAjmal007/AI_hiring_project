@@ -11,6 +11,7 @@ from app.models import (
     Job,
     MockInterviewQuestion,
     MockInterviewSubmission,
+    Quiz,
     QuizAttempt,
     QuizQuestion,
     Resume,
@@ -124,8 +125,35 @@ def _build_roadmap_rows(candidate_id: str, missing_skills: list[str]) -> list[Ro
 
 # ---------------- Company Quizzes (server-side answer keys!) ----------------
 
+def _serialize_quiz(quiz: Quiz) -> dict:
+    return {
+        "id": quiz.id,
+        "name": quiz.name,
+        "fullName": quiz.full_name,
+        "description": quiz.description,
+        "durationMinutes": quiz.duration_minutes,
+        "questionCount": quiz.question_count,
+        "sections": quiz.sections or SECTION_ORDER,
+    }
+
+
+def _get_quiz_company(db: Session, company_id: str) -> dict | None:
+    quiz = db.get(Quiz, company_id)
+    if quiz:
+        return _serialize_quiz(quiz)
+    return next((c for c in QUIZ_COMPANIES if c["id"] == company_id), None)
+
+
 @router.get("/quizzes/companies")
-def list_quiz_companies(_candidate: User = Depends(require_candidate)):
+def list_quiz_companies(
+    db: Session = Depends(get_db),
+    _candidate: User = Depends(require_candidate),
+):
+    rows = list(db.scalars(select(Quiz).order_by(Quiz.id)).all())
+    if rows:
+        order = {c["id"]: i for i, c in enumerate(QUIZ_COMPANIES)}
+        rows.sort(key=lambda r: order.get(r.id, 99))
+        return [_serialize_quiz(r) for r in rows]
     return QUIZ_COMPANIES
 
 
@@ -148,7 +176,7 @@ def start_quiz(
     db: Session = Depends(get_db),
     _candidate: User = Depends(require_candidate),
 ):
-    company = next((c for c in QUIZ_COMPANIES if c["id"] == company_id), None)
+    company = _get_quiz_company(db, company_id)
     if not company:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -171,7 +199,7 @@ def submit_quiz(
     db: Session = Depends(get_db),
     candidate: User = Depends(require_candidate),
 ):
-    company = next((c for c in QUIZ_COMPANIES if c["id"] == company_id), None)
+    company = _get_quiz_company(db, company_id)
     if not company:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

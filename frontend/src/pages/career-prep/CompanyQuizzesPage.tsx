@@ -31,7 +31,7 @@ export function CompanyQuizzesPage() {
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="warning" size="xs">
-            Unofficial practice
+            Quiz Practice
           </Badge>
           <Badge variant="neutral" size="xs">
             <Lock className="h-3 w-3" aria-hidden="true" />
@@ -69,7 +69,7 @@ export function CompanyQuizzesPage() {
                       {company.name}
                     </span>
                     <Badge variant="warning" size="xs">
-                      Unofficial practice
+                      Quiz Practice
                     </Badge>
                   </div>
 

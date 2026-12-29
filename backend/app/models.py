@@ -33,6 +33,9 @@ def new_id(prefix: str = "") -> str:
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("role IN ('candidate', 'recruiter')", name="ck_users_role"),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("user"))
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
@@ -52,6 +55,16 @@ class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (
         CheckConstraint("salary_max >= salary_min", name="ck_jobs_salary_range"),
+        CheckConstraint("status IN ('open', 'paused', 'closed')", name="ck_jobs_status"),
+        CheckConstraint("work_mode IN ('remote', 'hybrid', 'onsite')", name="ck_jobs_work_mode"),
+        CheckConstraint(
+            "employment_type IN ('full-time', 'part-time', 'contract', 'internship')",
+            name="ck_jobs_employment_type",
+        ),
+        CheckConstraint(
+            "experience_level IN ('entry', 'mid', 'senior', 'lead')",
+            name="ck_jobs_experience_level",
+        ),
         Index("ix_jobs_status_dept", "status", "department"),
     )
 
@@ -83,12 +96,33 @@ class Job(Base):
     applications: Mapped[list["Application"]] = relationship(
         back_populates="job", cascade="all, delete-orphan"
     )
+    job_skills: Mapped[list["JobSkill"]] = relationship(
+        back_populates="job", cascade="all, delete-orphan"
+    )
+
+
+class JobSkill(Base):
+    __tablename__ = "job_skills"
+    __table_args__ = (
+        UniqueConstraint("job_id", "skill_name", name="uq_job_skills_job_skill"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("js"))
+    job_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("jobs.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    skill_name: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    job: Mapped["Job"] = relationship(back_populates="job_skills")
 
 
 class Resume(Base):
     __tablename__ = "resumes"
     __table_args__ = (
         CheckConstraint("file_size_bytes <= 5242880", name="ck_resumes_max_size"),
+        CheckConstraint("file_type IN ('pdf', 'docx')", name="ck_resumes_file_type"),
+        CheckConstraint("parse_status IN ('uploaded', 'parsed', 'failed')", name="ck_resumes_parse_status"),
         Index("ix_resumes_candidate_primary", "candidate_id", "is_primary"),
     )
 
@@ -104,10 +138,16 @@ class Resume(Base):
     is_primary: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     parse_status: Mapped[str] = mapped_column(String(20), default="parsed", nullable=False)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 
 class CandidateProfile(Base):
     __tablename__ = "candidate_profiles"
+    __table_args__ = (
+        CheckConstraint("preferred_work_mode IN ('remote', 'hybrid', 'onsite')", name="ck_candidate_profiles_work_mode"),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("prof"))
     user_id: Mapped[str] = mapped_column(
@@ -129,6 +169,24 @@ class CandidateProfile(Base):
     active_resume_id: Mapped[str | None] = mapped_column(
         String(64), ForeignKey("resumes.id", ondelete="SET NULL"), nullable=True
     )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class RecruiterProfile(Base):
+    __tablename__ = "recruiter_profiles"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("rprof"))
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True, nullable=False
+    )
+    company_name: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    title: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    phone: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    website_url: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
@@ -138,6 +196,11 @@ class Application(Base):
     __tablename__ = "applications"
     __table_args__ = (
         UniqueConstraint("job_id", "candidate_id", name="uq_applications_job_candidate"),
+        CheckConstraint(
+            "stage IN ('Applied', 'Screening', 'Interview', 'Offer', 'Rejected')",
+            name="ck_applications_stage",
+        ),
+        CheckConstraint("ai_tier IN ('strong', 'good', 'partial')", name="ck_applications_ai_tier"),
         Index("ix_applications_job_score", "job_id", "ai_overall_score"),
     )
 
@@ -182,6 +245,13 @@ class Application(Base):
 
 class ApplicationStageHistory(Base):
     __tablename__ = "application_stage_history"
+    __table_args__ = (
+        CheckConstraint(
+            "stage IN ('Applied', 'Screening', 'Interview', 'Offer', 'Rejected')",
+            name="ck_app_stage_history_stage",
+        ),
+        CheckConstraint("actor_role IN ('candidate', 'recruiter')", name="ck_app_stage_history_actor_role"),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("ev"))
     application_id: Mapped[str] = mapped_column(
@@ -214,6 +284,13 @@ class RecruiterNote(Base):
 
 class Interview(Base):
     __tablename__ = "interviews"
+    __table_args__ = (
+        CheckConstraint("format IN ('video', 'phone', 'onsite')", name="ck_interviews_format"),
+        CheckConstraint(
+            "status IN ('scheduled', 'confirmed', 'reschedule_requested', 'completed', 'cancelled')",
+            name="ck_interviews_status",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("int"))
     application_id: Mapped[str] = mapped_column(
@@ -237,15 +314,42 @@ class Interview(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     candidate_response_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 
 # ---------------- Private Career Prep Tables ----------------
 
+class Quiz(Base):
+    __tablename__ = "quizzes"
+
+    id: Mapped[str] = mapped_column(String(20), primary_key=True)  # tcs | infosys | wipro | zoho
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    full_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    question_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    sections: Mapped[list] = mapped_column(JsonType, default=list, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
 class QuizQuestion(Base):
     __tablename__ = "quiz_questions"
+    __table_args__ = (
+        CheckConstraint(
+            "section IN ('Aptitude', 'Reasoning', 'Verbal', 'Technical')",
+            name="ck_quiz_questions_section",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    company_id: Mapped[str] = mapped_column(String(20), index=True, nullable=False)  # tcs | infosys | wipro | zoho
+    company_id: Mapped[str] = mapped_column(
+        String(20), ForeignKey("quizzes.id", ondelete="CASCADE"), index=True, nullable=False
+    )  # tcs | infosys | wipro | zoho
     section: Mapped[str] = mapped_column(String(20), nullable=False)  # Aptitude | Reasoning | Verbal | Technical
     topic: Mapped[str] = mapped_column(String(120), nullable=False)
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
@@ -253,6 +357,10 @@ class QuizQuestion(Base):
     # Server-only answer key — never returned by /start
     correct_index: Mapped[int] = mapped_column(Integer, nullable=False)
     explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 
 class QuizAttempt(Base):
@@ -260,7 +368,9 @@ class QuizAttempt(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("quiz"))
     candidate_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
-    company_id: Mapped[str] = mapped_column(String(20), nullable=False)
+    company_id: Mapped[str] = mapped_column(
+        String(20), ForeignKey("quizzes.id", ondelete="CASCADE"), index=True, nullable=False
+    )
     company_name: Mapped[str] = mapped_column(String(60), nullable=False)
     auto_submitted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     total_questions: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -271,6 +381,9 @@ class QuizAttempt(Base):
     weak_topics: Mapped[list] = mapped_column(JsonType, default=list, nullable=False)
     review: Mapped[list] = mapped_column(JsonType, default=list, nullable=False)
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 
 class ResumeAnalysis(Base):
@@ -286,6 +399,9 @@ class ResumeAnalysis(Base):
     rewrites: Mapped[list] = mapped_column(JsonType, default=list, nullable=False)
     safety_notice: Mapped[str] = mapped_column(Text, nullable=False)
     analyzed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 
 class RoadmapTask(Base):
@@ -300,6 +416,7 @@ class RoadmapTask(Base):
     completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     estimated_hours: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
@@ -314,6 +431,10 @@ class MockInterviewQuestion(Base):
     # Server-only until answer submission
     key_points: Mapped[list] = mapped_column(JsonType, default=list, nullable=False)
     sample_strong_answer: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 
 class MockInterviewSubmission(Base):
@@ -332,3 +453,6 @@ class MockInterviewSubmission(Base):
     improvements: Mapped[list] = mapped_column(JsonType, default=list, nullable=False)
     better_answer: Mapped[str] = mapped_column(Text, nullable=False)
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )

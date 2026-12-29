@@ -13,11 +13,17 @@ from app.seed import seed_database
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Ensure schema exists and demo seed runs safely (idempotent) for smooth local startup
-    Base.metadata.create_all(bind=engine)
+    # On PostgreSQL / production, Alembic migrations are the source of truth.
+    # For local SQLite quick-start, ensure tables exist if running on an empty dev DB.
+    if settings.DATABASE_URL.startswith("sqlite"):
+        Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         seed_database(db)
+    except Exception:
+        db.rollback()
+        if not settings.DATABASE_URL.startswith("sqlite"):
+            raise
     finally:
         db.close()
     yield

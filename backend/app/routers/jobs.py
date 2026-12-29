@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import get_optional_user, require_recruiter
 from app.database import get_db
-from app.models import Application, Job, User
+from app.models import Application, Job, JobSkill, User
 from app.schemas import JobCreateRequest, JobStatusUpdateRequest, JobUpdateRequest
 from app.serializers import serialize_job
 
@@ -16,6 +16,28 @@ def _applicant_counts(db: Session) -> dict[str, int]:
         select(Application.job_id, func.count(Application.id)).group_by(Application.job_id)
     ).all()
     return {job_id: count for job_id, count in rows}
+
+
+def _sync_job_skills(db: Session, job: Job) -> None:
+    """Keep normalized job_skills table in sync with jobs.skills JSONB column."""
+    desired: dict[str, str] = {}
+    for raw in job.skills or []:
+        cleaned = str(raw).strip()
+        if cleaned and cleaned.lower() not in desired:
+            desired[cleaned.lower()] = cleaned[:120]
+
+    existing_rows = list(db.scalars(select(JobSkill).where(JobSkill.job_id == job.id)).all())
+    existing_keys = set()
+    for row in existing_rows:
+        key = row.skill_name.lower()
+        if key not in desired:
+            db.delete(row)
+        else:
+            existing_keys.add(key)
+
+    for key, skill_name in desired.items():
+        if key not in existing_keys:
+            db.add(JobSkill(job_id=job.id, skill_name=skill_name))
 
 
 @router.get("/departments")
@@ -122,6 +144,8 @@ def create_job(
         closing_date=payload.closingDate or None,
     )
     db.add(job)
+    db.flush()
+    _sync_job_skills(db, job)
     db.commit()
     db.refresh(job)
     return serialize_job(job, 0)
@@ -172,6 +196,9 @@ def update_job(
             detail={"code": "INVALID_SALARY_RANGE", "message": "Maximum salary must be >= minimum salary.", "status": 400},
         )
 
+    if "skills" in updates:
+        _sync_job_skills(db, job)
+
     db.commit()
     db.refresh(job)
     count = db.scalar(select(func.count(Application.id)).where(Application.job_id == job_id)) or 0
@@ -192,6 +219,9 @@ def update_job_status(
             detail={"code": "JOB_NOT_FOUND", "message": "Job posting not found.", "status": 404},
         )
     job.status = payload.status
+    if "skills" in updates:
+        _sync_job_skills(db, job)
+
     db.commit()
     db.refresh(job)
     count = db.scalar(select(func.count(Application.id)).where(Application.job_id == job_id)) or 0

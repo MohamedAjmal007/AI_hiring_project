@@ -56,6 +56,40 @@ def test_register_duplicate_and_recruiter_requires_company(client):
     assert dup.status_code == 409
 
 
+def test_register_normalizes_email_and_rejects_case_insensitive_duplicate(client):
+    created = client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Case Normalized",
+            "email": "  Mixed.Case@Example.com ",
+            "password": "StrongPassword123!",
+            "role": "candidate",
+            "title": "Developer",
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["user"]["email"] == "mixed.case@example.com"
+
+    duplicate = client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Duplicate Case",
+            "email": "MIXED.CASE@EXAMPLE.COM",
+            "password": "AnotherPassword123!",
+            "role": "candidate",
+            "title": "Developer",
+        },
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["code"] == "EMAIL_EXISTS"
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "MIXED.CASE@EXAMPLE.COM", "password": "StrongPassword123!"},
+    )
+    assert login.status_code == 200
+
+
 def test_protected_endpoint_requires_token(client):
     assert client.get("/api/v1/auth/me").status_code == 401
     assert client.get("/api/v1/applications").status_code == 401
